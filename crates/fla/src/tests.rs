@@ -846,6 +846,15 @@ fn edge_records_the_grammar_does_not_cover_leave_the_shape_out_and_are_counted()
 }
 
 #[test]
+fn a_failed_cubic_scan_reports_the_bytes_it_read() {
+    let mut data = 1u32.to_le_bytes().to_vec(); // one curve, but only eight of its bytes
+    data.extend_from_slice(&[0u8; 8]);
+    let (result, read) = super::shape::skip_cubics(&data, 0, 6);
+    assert!(result.is_err());
+    assert_eq!(read, 4, "the count was read and must be charged");
+}
+
+#[test]
 fn a_shape_record_cut_short_anywhere_never_panics_and_never_half_draws() {
     let good = synthetic_curve_record();
     let full_end = super::shape::find_all(&good)[0].end;
@@ -1660,6 +1669,31 @@ fn a_sound_media_record_ends_at_the_next_contents_field() {
     assert_eq!(item.name, "beep");
     assert_eq!(item.sound, Some((0x0E, 4)));
     assert_eq!(&contents[end..end + 4], &1u32.to_le_bytes());
+}
+
+#[test]
+fn a_sound_record_cut_after_its_sample_count_keeps_its_kind_and_format() {
+    let contents = media_contents();
+    let class = b"CMediaSound";
+    let at = contents.windows(class.len()).position(|w| w == class).expect("the sound class") + class.len();
+    let (_, end) = super::library::media_at(&contents, at + 1, None).expect("the full sound record");
+    // The new suffix is the 15-byte tail, an empty device string, and the use-8k flag.
+    let truncated = &contents[..end - (15 + 4 + 4)];
+    let (item, _) = super::library::media_at(truncated, at + 1, None).expect("the truncated sound record");
+    assert_eq!(item.kind, Some(super::library::MediaKind::Sound));
+    assert_eq!(item.sound, Some((0x0E, 4)));
+}
+
+#[test]
+fn a_bitmap_record_cut_after_its_class_keeps_its_kind() {
+    let contents = media_contents();
+    let class = b"CMediaBits";
+    let at = contents.windows(class.len()).position(|w| w == class).expect("the bitmap class") + class.len();
+    let (_, end) = super::library::media_at(&contents, at + 1, None).expect("the full bitmap record");
+    // Compression, JPEG quality, smoothing, JPEG data length and the CS4 deblocking flag follow.
+    let truncated = &contents[..end - (1 + 1 + 1 + 4 + 1)];
+    let (item, _) = super::library::media_at(truncated, at + 1, None).expect("the truncated bitmap record");
+    assert_eq!(item.kind, Some(super::library::MediaKind::Bitmap));
 }
 
 #[test]

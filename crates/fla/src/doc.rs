@@ -299,7 +299,10 @@ fn media(file: &Compound, contents: &[u8], folders: &HashMap<ItemId, String>, do
                 continue;
             }
         };
-        let kind = item.kind.unwrap_or(if anicraft_flamedia::is_bitmap(&bytes) { MediaKind::Bitmap } else { MediaKind::Sound });
+        let kind = item.kind.unwrap_or_else(|| {
+            report.skip_named("media whose class tail didn't say bitmap or sound (read from the payload)", item.name.clone());
+            if anicraft_flamedia::is_bitmap(&bytes) { MediaKind::Bitmap } else { MediaKind::Sound }
+        });
         match kind {
             MediaKind::Bitmap => {
                 // Refused by its header, before its pixels are decoded, once the document's

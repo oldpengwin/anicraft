@@ -205,8 +205,8 @@ pub fn symbol_parent(contents: &[u8], after: usize) -> Option<ItemId> {
 }
 
 /// The bitmap and sound items, each found at its class tag (a `CMediaBits` / `CMediaSound`
-/// declaration or a class reference) followed by version 6 and the name of a stream the file
-/// has (`has_stream`); and the names of items declared by class whose stream the file lacks.
+/// declaration or a class reference) followed by version 6 or 7 and the name of a stream the
+/// file has (`has_stream`); and the names of items declared by class whose stream the file lacks.
 pub fn media_items(contents: &[u8], has_stream: impl Fn(&str) -> bool) -> (Vec<MediaItem>, Vec<String>) {
     const BITS: &[u8] = b"CMediaBits";
     const SOUND: &[u8] = b"CMediaSound";
@@ -262,6 +262,8 @@ pub(crate) fn media_at(contents: &[u8], at: usize, declared: Option<MediaKind>) 
     let name = Reader { d: contents, at: name_at }.string()?;
     let mut item = MediaItem { kind: declared, stream, name: name.chars().take(256).collect(), id, parent, sound: None };
     let identity_end = r.at;
+    let mut decoded_kind = None;
+    let mut decoded_sound = None;
     // The common settings, then the class's own.
     let tail = (|| {
         r.expect(0)?;
@@ -286,6 +288,7 @@ pub(crate) fn media_at(contents: &[u8], at: usize, declared: Option<MediaKind>) 
         let class = r.u8()?;
         match class {
             0x03 | 0x04 => {
+                decoded_kind = Some(MediaKind::Bitmap);
                 r.u8()?; // compression mode
                 r.u8()?; // JPEG quality
                 r.u8()?; // allow smoothing
@@ -299,6 +302,8 @@ pub(crate) fn media_at(contents: &[u8], at: usize, declared: Option<MediaKind>) 
                 let format = r.u8()?;
                 r.u8()?;
                 let count = r.u32()?;
+                decoded_kind = Some(MediaKind::Sound);
+                decoded_sound = Some((format, count));
                 r.take(2 + 2 + 4 + 1 + 2 + 4)?; // publish format/bits, length, quality, second format/sample count
                 r.skip_string()?; // device sound address
                 r.take(4)?; // use the 8 kHz rate
@@ -313,7 +318,15 @@ pub(crate) fn media_at(contents: &[u8], at: usize, declared: Option<MediaKind>) 
             item.sound = sound;
             Some((item, r.at))
         }
-        _ => Some((item, identity_end)),
+        _ => {
+            if item.kind.is_none() {
+                item.kind = decoded_kind;
+                item.sound = decoded_sound;
+            } else if item.kind == decoded_kind {
+                item.sound = decoded_sound;
+            }
+            Some((item, identity_end))
+        }
     }
 }
 

@@ -411,32 +411,35 @@ fn decode_in(r: &mut Reader, shape_rev: u8) -> Result<ShapeRecord, ShapeError> {
     Ok(ShapeRecord { matrix, fills, strokes, stroke_kinds, edges, approximations, end: r.at })
 }
 
-/// Skips the cubic-curve list that ends a revision-5 shape body, returning where it ends and
-/// how many bytes were read. The cubic layout grows with the shape part's mode (revision − 2).
-pub(crate) fn skip_cubics(data: &[u8], at: usize, shape_rev: u8) -> Result<(usize, usize), ShapeError> {
+/// Skips the cubic-curve list that ends a revision-5 shape body. Returns where it ends and
+/// how many bytes it read, even when it fails, so the archive can charge a failed trial.
+pub(crate) fn skip_cubics(data: &[u8], at: usize, shape_rev: u8) -> (Result<usize, ShapeError>, usize) {
     let mut r = Reader { data, at };
-    let count = r.u32()? as usize;
-    if count > MAX_EDGES {
-        return Err(ShapeError::TooLarge);
-    }
-    let mode = shape_rev.saturating_sub(2);
-    for _ in 0..count {
-        r.skip(32)?; // the curve's four points
-        if mode >= 3 {
-            let quadratics = r.u8()? as usize;
-            r.skip(quadratics * 10)?; // x, y, control flag, further value
+    let result = (|| {
+        let count = r.u32()? as usize;
+        if count > MAX_EDGES {
+            return Err(ShapeError::TooLarge);
         }
-        if mode >= 4 {
-            let flags = r.u8()?;
-            if flags & 0x01 != 0 {
-                r.skip(8)?; // boundary start point
+        let mode = shape_rev.saturating_sub(2);
+        for _ in 0..count {
+            r.skip(32)?; // the curve's four points
+            if mode >= 3 {
+                let quadratics = r.u8()? as usize;
+                r.skip(quadratics * 10)?; // x, y, control flag, further value
             }
-            if flags & 0x02 != 0 {
-                r.skip(8)?; // boundary end point
+            if mode >= 4 {
+                let flags = r.u8()?;
+                if flags & 0x01 != 0 {
+                    r.skip(8)?; // boundary start point
+                }
+                if flags & 0x02 != 0 {
+                    r.skip(8)?; // boundary end point
+                }
             }
         }
-    }
-    Ok((r.at, r.at.saturating_sub(at)))
+        Ok(r.at)
+    })();
+    (result, r.at.saturating_sub(at))
 }
 
 /// The shape body behind an object whose class tag or name ends at `at`: the 15-byte

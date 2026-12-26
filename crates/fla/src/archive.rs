@@ -18,8 +18,9 @@
 //!
 //! CS3 and CS4 keep this graph but raise the record revisions: layer `0B` (CS3) or `0D` (CS4),
 //! frame and shape `06`, instance `13` (CS3) or `16` (CS4), text `0D` or `0E`. Their frame
-//! markers are `1A`/`1D` and their action header is 20 bytes. A CS4 instance carries its 3D
-//! placement, centre and per-frame settings after the common fields; a CS4 layer adds a byte.
+//! markers are `1A`/`1D` and their frame action header is 20 bytes. Button and movie-clip extras
+//! keep their 16-byte action header on these versions. A CS4 instance carries its 3D placement,
+//! centre and per-frame settings after the common fields; a CS4 layer adds a byte.
 //! CS3/CS4 straight edges (shape part 6) have a line flag, and their cubics are variable-length
 //! (see [`crate::shape`]).
 //!
@@ -50,10 +51,9 @@
 //!           3 bytes · persistent data (u8 flag; u32 1, u32 n, n × (u8 5, name, value)) · u8 ·
 //!           u8 filter count · u8 blend (SWF numbering) · u16; movie clips (`CPicSprite`) and
 //!           buttons (`CPicButton`) carry more after it:
-//! button    0B · actions (16 bytes on Flash 8, 20 on CS3/CS4, then the handler script string) ·
+//! button    0B · actions (16 bytes, then the handler script string) ·
 //!           u8 (track as menu, a hypothesis: 0 throughout the corpus) · instance name · u32 0
-//! sprite    08 · actions (16 bytes on Flash 8, 20 on CS3/CS4, then the clip-event script
-//!           string) · instance name ·
+//! sprite    08 · actions (16 bytes, then the clip-event script string) · instance name ·
 //!           component settings (not decoded, skipped)
 //! text      see [`crate::text`]
 //! bitmap    a, b, c, d (16.16), tx, ty (twips) · u16 media item id (`Contents`) · u8 (0)
@@ -800,9 +800,9 @@ impl<'a> Parser<'a> {
         self.charge(read).map_err(|_| shape::ShapeError::TooLarge)?;
         let record = record?;
         self.at = record.end;
-        let (end, read) = shape::skip_cubics(self.d, self.at, shape_rev)?;
+        let (end, read) = shape::skip_cubics(self.d, self.at, shape_rev);
         self.charge(read).map_err(|_| shape::ShapeError::TooLarge)?;
-        self.at = end;
+        self.at = end?;
         Ok(record)
     }
 
