@@ -849,9 +849,18 @@ fn edge_records_the_grammar_does_not_cover_leave_the_shape_out_and_are_counted()
 fn a_failed_cubic_scan_reports_the_bytes_it_read() {
     let mut data = 1u32.to_le_bytes().to_vec(); // one curve, but only eight of its bytes
     data.extend_from_slice(&[0u8; 8]);
-    let (result, read) = super::shape::skip_cubics(&data, 0, 6);
+    let (result, read) = super::shape::skip_cubics(&data, 0, 6, usize::MAX);
     assert!(result.is_err());
     assert_eq!(read, 4, "the count was read and must be charged");
+}
+
+#[test]
+fn a_cubic_scan_stops_at_the_remaining_budget() {
+    let mut data = 1u32.to_le_bytes().to_vec();
+    data.extend_from_slice(&[0u8; 32]);
+    let (result, read) = super::shape::skip_cubics(&data, 0, 6, 8);
+    assert_eq!(result, Err(super::shape::ShapeError::TooLarge));
+    assert_eq!(read, 4);
 }
 
 #[test]
@@ -1801,5 +1810,14 @@ fn bitmaps_past_the_pixel_budget_are_left_out_by_their_header_and_named() {
     assert_eq!(doc.bitmaps.len(), 1, "two pixels fit a budget of two");
     let (doc, report) = super::doc::import_limited(&bytes, usize::MAX, usize::MAX, 1).expect("opens");
     assert!(doc.bitmaps.is_empty());
+    assert_eq!(report.names.get("bitmaps past the import's pixel budget (left out)").map(Vec::len), Some(1), "{:?}", report.names);
+}
+
+#[test]
+fn a_standard_image_over_the_pixel_budget_is_left_out_by_its_header() {
+    let image = anicraft_doc::Bitmap::from_rgba(anicraft_doc::BitmapId(0), "four-by-four.png", 4, 4, vec![0; 4 * 4 * 4]).expect("a PNG");
+    let bytes = write(&[("Contents", media_contents()), ("P 1 1", media_page()), ("Symbol 9", one_frame_stream(&rectangle_body())), ("Media 1", image.png.to_vec())]);
+    let (doc, report) = super::doc::import_limited(&bytes, usize::MAX, usize::MAX, 8).expect("opens");
+    assert!(doc.bitmaps.is_empty(), "a 16-pixel image does not fit a budget of 8");
     assert_eq!(report.names.get("bitmaps past the import's pixel budget (left out)").map(Vec::len), Some(1), "{:?}", report.names);
 }

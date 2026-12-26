@@ -307,9 +307,16 @@ fn media(file: &Compound, contents: &[u8], folders: &HashMap<ItemId, String>, do
             MediaKind::Bitmap => {
                 // Refused by its header, before its pixels are decoded, once the document's
                 // bitmaps are past their pixel budget (a file image is charged once decoded).
-                let over = match anicraft_flamedia::bitmap_header(&bytes) {
-                    Ok(h) if anicraft_flamedia::is_bitmap(&bytes) => u64::from(h.width) * u64::from(h.height) > pixels_left,
-                    _ => pixels_left == 0,
+                let over = if anicraft_flamedia::is_bitmap(&bytes) {
+                    match anicraft_flamedia::bitmap_header(&bytes) {
+                        Ok(h) => u64::from(h.width) * u64::from(h.height) > pixels_left,
+                        Err(_) => pixels_left == 0,
+                    }
+                } else {
+                    match Bitmap::image_dimensions(&bytes) {
+                        Some((width, height)) => u64::from(width) * u64::from(height) > pixels_left,
+                        None => pixels_left == 0,
+                    }
                 };
                 if over {
                     report.skip_named("bitmaps past the import's pixel budget (left out)", shown);

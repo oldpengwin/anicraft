@@ -412,27 +412,44 @@ fn decode_in(r: &mut Reader, shape_rev: u8) -> Result<ShapeRecord, ShapeError> {
 }
 
 /// Skips the cubic-curve list that ends a revision-5 shape body. Returns where it ends and
-/// how many bytes it read, even when it fails, so the archive can charge a failed trial.
-pub(crate) fn skip_cubics(data: &[u8], at: usize, shape_rev: u8) -> (Result<usize, ShapeError>, usize) {
+/// how many bytes it read, even when it fails. `limit` is the stream's remaining work budget:
+/// the scan is refused before it reads past it.
+pub(crate) fn skip_cubics(data: &[u8], at: usize, shape_rev: u8, limit: usize) -> (Result<usize, ShapeError>, usize) {
     let mut r = Reader { data, at };
     let result = (|| {
+        macro_rules! need {
+            ($n:expr) => {{
+                let read = r.at.saturating_sub(at);
+                if read.checked_add($n).is_none_or(|end| end > limit) {
+                    return Err(ShapeError::TooLarge);
+                }
+            }};
+        }
+        need!(4);
         let count = r.u32()? as usize;
         if count > MAX_EDGES {
             return Err(ShapeError::TooLarge);
         }
         let mode = shape_rev.saturating_sub(2);
         for _ in 0..count {
+            need!(32);
             r.skip(32)?; // the curve's four points
             if mode >= 3 {
+                need!(1);
                 let quadratics = r.u8()? as usize;
-                r.skip(quadratics * 10)?; // x, y, control flag, further value
+                let bytes = quadratics.checked_mul(10).ok_or(ShapeError::TooLarge)?;
+                need!(bytes);
+                r.skip(bytes)?; // x, y, control flag, further value
             }
             if mode >= 4 {
+                need!(1);
                 let flags = r.u8()?;
                 if flags & 0x01 != 0 {
+                    need!(8);
                     r.skip(8)?; // boundary start point
                 }
                 if flags & 0x02 != 0 {
+                    need!(8);
                     r.skip(8)?; // boundary end point
                 }
             }

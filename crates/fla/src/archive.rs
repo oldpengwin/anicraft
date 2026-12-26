@@ -800,7 +800,7 @@ impl<'a> Parser<'a> {
         self.charge(read).map_err(|_| shape::ShapeError::TooLarge)?;
         let record = record?;
         self.at = record.end;
-        let (end, read) = shape::skip_cubics(self.d, self.at, shape_rev);
+        let (end, read) = shape::skip_cubics(self.d, self.at, shape_rev, self.budget);
         self.charge(read).map_err(|_| shape::ShapeError::TooLarge)?;
         self.at = end?;
         Ok(record)
